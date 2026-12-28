@@ -5,6 +5,7 @@
 package at.bitfire.davdroid.clockv5
 
 import at.bitfire.davdroid.network.lenientJson
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
