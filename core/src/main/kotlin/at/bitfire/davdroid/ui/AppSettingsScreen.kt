@@ -17,6 +17,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.filled.Adb
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.InvertColors
 import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.Notifications
@@ -343,6 +344,18 @@ fun AppSettings_Debugging(
         else
             onExemptFromBatterySaving()
     }
+
+    // clock-v5 calendar import (read-only, debug-only)
+    var showClockV5Import by remember { mutableStateOf(false) }
+    Setting(
+        icon = Icons.Default.DateRange,
+        name = stringResource(R.string.clockv5_import_setting),
+        summary = stringResource(R.string.clockv5_import_setting_summary)
+    ) {
+        showClockV5Import = true
+    }
+    if (showClockV5Import)
+        ClockV5ImportDialog(onDismiss = { showClockV5Import = false })
 }
 
 @Composable

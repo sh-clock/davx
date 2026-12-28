@@ -197,6 +197,16 @@
     <string name="app_settings_battery_optimization">Battery optimization</string>
     <string name="app_settings_battery_optimization_exempted">App is exempted (recommended)</string>
     <string name="app_settings_battery_optimization_optimized">Battery restrictions apply (not recommended)</string>
+
+    <!-- clock-v5 calendar import (debug-only) -->
+    <string name="clockv5_import_setting">Import clock-v5 calendar (debug)</string>
+    <string name="clockv5_import_setting_summary">Decrypt and preview clock-v5 calendar buckets (read-only)</string>
+    <string name="clockv5_import_title">Import clock-v5 calendar</string>
+    <string name="clockv5_import_server_url">Server URL</string>
+    <string name="clockv5_import_invite_label">Invite JSON (QR payload)</string>
+    <string name="clockv5_import_password_label">Password (if invite is password-protected)</string>
+    <string name="clockv5_import_tz_label">Home time zone</string>
+    <string name="clockv5_import_button">Import</string>
     <string name="app_settings_connection">Connection</string>
     <string name="app_settings_proxy">Proxy type</string>
     <string-array name="app_settings_proxy_types">
