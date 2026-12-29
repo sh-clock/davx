@@ -19,8 +19,8 @@ import javax.crypto.spec.SecretKeySpec
 /**
  * Unit tests for the pure parts of the clock-v5 calendar import (§12 and the
  * §9a reader obligations). The HTTP layer is faked with a mocked [V5Client];
- * [CalendarImport.pullFromInvite] (which builds its own [V5Client]) is not
- * covered here and would need a mock server.
+ * the composite [CalendarImport.pullFromInvite] flow (which builds its own
+ * [V5Client] against a mocked HTTP layer) is covered in [PullFromInviteTest].
  */
 class CalendarImportTest {
 
@@ -192,6 +192,30 @@ class CalendarImportTest {
         result.warnings.size shouldBe 2
         result.warnings[0] shouldContain "not a JSON object"
         result.warnings[1] shouldContain "no events array"
+    }
+
+    @Test
+    fun `skips buckets whose events value is not an array`() {
+        // §12: the payload is GCM-authenticated, so this is writer-bug territory —
+        // the reader degrades honestly: skip the bucket with a warning (same
+        // containment as bad rows), never abort the whole import (it used to
+        // throw from the jsonArray cast)
+        val day1 = today.plusDays(1)
+        val day2 = today.plusDays(2)
+        val day3 = today.plusDays(3)
+        val rows = arrayOf(
+            envelope(bucketId(day1), """{"events":{"a":1}}"""),
+            envelope(bucketId(day2), """{"events":"nope"}"""),
+            envelope(bucketId(day3), payload(eventJson("d:ok", day3.toString(), 7, 0, "kept")))
+        )
+        val (client, _) = clientOf(rows.map { manifestEntry(it.id) }, *rows)
+
+        val result = CalendarImport().pullCalendarWindow(client, keys, homeTz, today)
+
+        result.buckets shouldBe 3                          // all three decrypted
+        result.events.map { it.id } shouldBe listOf("d:ok")
+        result.warnings.size shouldBe 2
+        result.warnings.all { it.contains("not an array") } shouldBe true
     }
 
     @Test

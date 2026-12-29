@@ -393,4 +393,63 @@ class V5CryptoTest {
         }
     }
 
+    @Test
+    fun `parse contains type-confused fields as V5CryptoException (9a R4)`() {
+        // A type-confused field (e.g. "auth_ui" as an object, or "ep" as a
+        // string/float) must be rejected as V5CryptoException — it used to
+        // escape as an IllegalStateException/IllegalArgumentException from
+        // the jsonPrimitive/jsonObject casts.
+        val authUi = V5Crypto.V5Keys(aes1).authUiHex
+
+        fun passwordless(
+            v: String = "1",
+            ep: String = "1",
+            authUiField: String = "\"$authUi\"",
+            aes1Field: String = "\"${b64(aes1)}\""
+        ) = """{"v":$v,"ep":$ep,"auth_ui":$authUiField,"aes1":$aes1Field}"""
+
+        val saltHex = ByteArray(V5Crypto.KDF_SALT_LEN) { (it + 1).toByte() }.hex()
+
+        fun passwordProtected(
+            kdf: String = "\"argon2id\"",
+            kdfParams: String = """{"m_kib":256,"t":2,"p":1}""",
+            salt: String = "\"$saltHex\"",
+            wrapped: String = "\"${b64(ByteArray(V5Crypto.WRAPPED_LEN))}\""
+        ) = """{"v":1,"ep":1,"auth_ui":"$authUi","kdf":$kdf,"kdf_params":$kdfParams,"salt":$salt,"wrapped":$wrapped}"""
+
+        val variants = mapOf(
+            "v as object" to passwordless(v = "{}"),
+            "v as string" to passwordless(v = "\"1\""),
+            "v as float" to passwordless(v = "1.5"),
+            "ep as object" to passwordless(ep = "{}"),
+            "ep as float" to passwordless(ep = "1.5"),
+            "ep as string" to passwordless(ep = "\"1\""),
+            "ep as null" to passwordless(ep = "null"),
+            "auth_ui as object" to passwordless(authUiField = "{}"),
+            "auth_ui as array" to passwordless(authUiField = "[]"),
+            "auth_ui as number" to passwordless(authUiField = "1234567890123456789012345678901234567890123456789012345678901234"),
+            "auth_ui as null" to passwordless(authUiField = "null"),
+            "aes1 as object" to passwordless(aes1Field = "{}"),
+            "aes1 as non-base64" to passwordless(aes1Field = "\"!!! not base64 !!!\""),
+            "kdf as object" to passwordProtected(kdf = "{}"),
+            "kdf_params as string" to passwordProtected(kdfParams = "\"argon2id\""),
+            "kdf_params as array" to passwordProtected(kdfParams = "[]"),
+            "m_kib as object" to passwordProtected(kdfParams = """{"m_kib":{},"t":2,"p":1}"""),
+            "m_kib as null" to passwordProtected(kdfParams = """{"m_kib":null,"t":2,"p":1}"""),
+            "t as array" to passwordProtected(kdfParams = """{"m_kib":256,"t":[2],"p":1}"""),
+            "salt as array" to passwordProtected(salt = "[]"),
+            "wrapped as object" to passwordProtected(wrapped = "{}"),
+            "wrapped as number" to passwordProtected(wrapped = "60"),
+            "wrapped as non-base64" to passwordProtected(wrapped = "\"!!! not base64 !!!\"")
+        )
+        variants.forEach { (what, json) ->
+            try {
+                V5Crypto.V5Invite.parse(json)
+                throw AssertionError("invite with $what must be rejected")
+            } catch (e: V5CryptoException) {
+                // expected: contained, never a cast error
+            }
+        }
+    }
+
 }

@@ -5,9 +5,9 @@
 package at.bitfire.davdroid.clockv5
 
 import at.bitfire.davdroid.network.lenientJson
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl
@@ -151,7 +151,14 @@ class CalendarImport(
 
     // helpers
 
-    /** Parses a decrypted bucket payload (§12): { "events": [ ... ] }. */
+    /**
+     * Parses a decrypted bucket payload (§12): { "events": [ ... ] }.
+     *
+     * §12 payloads are GCM-authenticated, so a malformed payload is writer-bug
+     * territory — but the reader degrades honestly: a bucket whose "events"
+     * value is not an array is skipped with a warning (same containment as
+     * bad rows), never aborting the whole import.
+     */
     private fun parseBucket(bucketId: String, json: String, warnings: MutableList<String>): List<V5Event> {
         val root = try {
             lenientJson.parseToJsonElement(json).jsonObject
@@ -159,8 +166,13 @@ class CalendarImport(
             warnings.add("$bucketId: payload is not a JSON object, skipped")
             return emptyList()
         }
-        val arr = root["events"]?.jsonArray ?: run {
-            warnings.add("$bucketId: no events array")
+        val arr = root["events"] as? JsonArray ?: run {
+            warnings.add(
+                if (root.containsKey("events"))
+                    "$bucketId: events is not an array, bucket skipped"
+                else
+                    "$bucketId: no events array"
+            )
             return emptyList()
         }
 

@@ -6,10 +6,10 @@ package at.bitfire.davdroid.clockv5
 
 import android.util.Base64
 import at.bitfire.davdroid.network.lenientJson
-import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import org.bouncycastle.crypto.generators.Argon2BytesGenerator
 import org.bouncycastle.crypto.params.Argon2Parameters
@@ -225,36 +225,44 @@ object V5Crypto {
              * server/config-provided clear fields must be validated before use).
              * Unknown fields are ignored (§5 forward compatibility).
              *
+             * §9a R4 type checks are explicit: a type-confused field (e.g.
+             * "auth_ui" as an object, or "ep" as a string) is rejected as
+             * [V5CryptoException] and never escapes as a runtime cast error.
+             *
              * @throws V5CryptoException when the object is not a well-formed v1 invite
              */
             fun parse(json: String): V5Invite {
                 val root = try {
-                    lenientJson.parseToJsonElement(json).jsonObject
-                } catch (e: Exception) {
-                    throw V5CryptoException("invite is not a JSON object")
-                }
+                    lenientJson.parseToJsonElement(json) as? JsonObject
+                } catch (e: SerializationException) {
+                    null
+                } ?: throw V5CryptoException("invite is not a JSON object")
 
-                fun field(name: String) =
-                    root[name]?.jsonPrimitive?.contentOrNull
+                /** String-typed field; null when absent or type-confused. */
+                fun stringField(name: String) =
+                    (root[name] as? JsonPrimitive)?.takeIf { it.isString }?.content
 
-                val version = root["v"]?.jsonPrimitive?.intOrNull
-                    ?: throw V5CryptoException("invite: missing version")
+                /** Numeric u32 field; type-confused values (object/array/string) are rejected. */
+                fun u32Field(name: String) =
+                    (root[name] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
+                        ?: throw V5CryptoException("invite: missing or invalid $name")
+
+                val version = u32Field("v")
                 if (version != 1)
                     throw V5CryptoException("invite: unsupported version $version")
 
-                val ep = root["ep"]?.jsonPrimitive?.longOrNull
-                    ?: throw V5CryptoException("invite: missing epoch")
+                val ep = u32Field("ep")
                 if (ep !in 1..U32_MAX)
                     throw V5CryptoException("invite: invalid epoch")
 
-                val authUiHex = field("auth_ui")
+                val authUiHex = stringField("auth_ui")
                     ?: throw V5CryptoException("invite: missing auth_ui")
                 val authUi = parseHexOrThrow(authUiHex, "invite: invalid auth_ui")
                 if (authUi.size != AUTH_TOKEN_LEN)
                     throw V5CryptoException("invite: auth_ui must be $AUTH_TOKEN_HEX_LEN hex characters")
 
                 // passwordless variant: AES1 arrives directly
-                field("aes1")?.let { aes1B64 ->
+                stringField("aes1")?.let { aes1B64 ->
                     val aes1 = decodeBase64OrThrow(aes1B64, "invite: invalid aes1")
                     if (aes1.size != MASTER_KEY_LEN)
                         throw V5CryptoException("invite: aes1 must be $MASTER_KEY_LEN bytes")
@@ -262,26 +270,26 @@ object V5Crypto {
                 }
 
                 // password variant: KDF + salt + wrapped AES1
-                val kdfName = field("kdf")
+                val kdfName = stringField("kdf")
                     ?: throw V5CryptoException("invite: neither aes1 nor kdf present")
-                val params = root["kdf_params"]?.jsonObject
-                    ?: throw V5CryptoException("invite: missing kdf_params")
+                val params = root["kdf_params"] as? JsonObject
+                    ?: throw V5CryptoException("invite: missing or invalid kdf_params")
                 val kdf = when (kdfName) {
                     "argon2id" -> {
-                        val mKiB = params["m_kib"]?.jsonPrimitive?.intOrNull
-                            ?: throw V5CryptoException("invite: missing m_kib")
-                        val t = params["t"]?.jsonPrimitive?.intOrNull
-                            ?: throw V5CryptoException("invite: missing t")
-                        val p = params["p"]?.jsonPrimitive?.intOrNull
-                            ?: throw V5CryptoException("invite: missing p")
+                        val mKiB = (params["m_kib"] as? JsonPrimitive)?.intOrNull
+                            ?: throw V5CryptoException("invite: missing or invalid m_kib")
+                        val t = (params["t"] as? JsonPrimitive)?.intOrNull
+                            ?: throw V5CryptoException("invite: missing or invalid t")
+                        val p = (params["p"] as? JsonPrimitive)?.intOrNull
+                            ?: throw V5CryptoException("invite: missing or invalid p")
                         if (mKiB <= 0 || t <= 0 || p <= 0)
                             throw V5CryptoException("invite: invalid argon2id parameters")
                         KdfParams.Argon2id(mKiB, t, p)
                     }
                     "pbkdf2" -> {
                         // legacy read-compat KDF, §2: must not be weaker than the floor
-                        val iters = params["iters"]?.jsonPrimitive?.intOrNull
-                            ?: throw V5CryptoException("invite: missing iters")
+                        val iters = (params["iters"] as? JsonPrimitive)?.intOrNull
+                            ?: throw V5CryptoException("invite: missing or invalid iters")
                         if (iters < PBKDF2_MIN_ITERS)
                             throw V5CryptoException("invite: pbkdf2 iterations below read-compat floor")
                         KdfParams.Pbkdf2(iters)
@@ -289,11 +297,11 @@ object V5Crypto {
                     else -> throw V5CryptoException("invite: unknown kdf $kdfName")
                 }
 
-                val salt = parseHexOrThrow(field("salt") ?: throw V5CryptoException("invite: missing salt"), "invite: invalid salt")
+                val salt = parseHexOrThrow(stringField("salt") ?: throw V5CryptoException("invite: missing salt"), "invite: invalid salt")
                 if (salt.size != KDF_SALT_LEN)
                     throw V5CryptoException("invite: salt must be ${KDF_SALT_LEN * 2} hex characters")
 
-                val wrapped = decodeBase64OrThrow(field("wrapped") ?: throw V5CryptoException("invite: missing wrapped"), "invite: invalid wrapped")
+                val wrapped = decodeBase64OrThrow(stringField("wrapped") ?: throw V5CryptoException("invite: missing wrapped"), "invite: invalid wrapped")
                 if (wrapped.size != WRAPPED_LEN)
                     throw V5CryptoException("invite: wrapped must be $WRAPPED_LEN bytes")
 

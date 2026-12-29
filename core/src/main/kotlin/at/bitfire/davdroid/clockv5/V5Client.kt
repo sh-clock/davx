@@ -5,9 +5,12 @@
 package at.bitfire.davdroid.clockv5
 
 import at.bitfire.davdroid.network.lenientJson
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -89,29 +92,40 @@ class V5Client(
      * §8.2 GET /config. Fetch at every unlock and every sync-session start
      * (ep is the write authority).
      *
+     * §9a R4 type checks are explicit: a type-confused field (e.g. "kdf" as
+     * an object, or "ep" as a string) is rejected as [V5CryptoException] and
+     * never escapes as a runtime cast error.
+     *
      * @throws V5ApiException on protocol-level errors
      * @throws V5CryptoException when the response is not a well-formed config
      */
     fun getConfig(): V5Config {
         val root = getJson("config")
 
-        fun field(name: String) =
-            root[name]?.jsonPrimitive?.contentOrNull
+        /** String-typed field; null when absent or type-confused. */
+        fun stringField(name: String) =
+            (root[name] as? JsonPrimitive)?.takeIf { it.isString }?.content
 
-        val kdf = field("kdf") ?: throw V5CryptoException("config: missing kdf")
-        val params = root["kdf_params"]?.jsonObject ?: throw V5CryptoException("config: missing kdf_params")
+        /** Numeric u32 field; type-confused values (object/array/string) are rejected. */
+        fun u32Field(name: String) =
+            (root[name] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
+                ?: throw V5CryptoException("config: missing or invalid $name")
+
+        val kdf = stringField("kdf") ?: throw V5CryptoException("config: missing kdf")
+        val params = root["kdf_params"] as? JsonObject
+            ?: throw V5CryptoException("config: missing or invalid kdf_params")
         val kdfParams = when (kdf) {
             "argon2id" -> {
-                val mKiB = params["m_kib"]?.jsonPrimitive?.intOrNull ?: throw V5CryptoException("config: missing m_kib")
-                val t = params["t"]?.jsonPrimitive?.intOrNull ?: throw V5CryptoException("config: missing t")
-                val p = params["p"]?.jsonPrimitive?.intOrNull ?: throw V5CryptoException("config: missing p")
+                val mKiB = (params["m_kib"] as? JsonPrimitive)?.intOrNull ?: throw V5CryptoException("config: missing or invalid m_kib")
+                val t = (params["t"] as? JsonPrimitive)?.intOrNull ?: throw V5CryptoException("config: missing or invalid t")
+                val p = (params["p"] as? JsonPrimitive)?.intOrNull ?: throw V5CryptoException("config: missing or invalid p")
                 if (mKiB <= 0 || t <= 0 || p <= 0)
                     throw V5CryptoException("config: invalid argon2id parameters")
                 V5Crypto.KdfParams.Argon2id(mKiB, t, p)
             }
             "pbkdf2" -> {
                 // §2 KDF_LEGACY: read-compat only
-                val iters = params["iters"]?.jsonPrimitive?.intOrNull ?: throw V5CryptoException("config: missing iters")
+                val iters = (params["iters"] as? JsonPrimitive)?.intOrNull ?: throw V5CryptoException("config: missing or invalid iters")
                 if (iters < V5Crypto.PBKDF2_MIN_ITERS)
                     throw V5CryptoException("config: pbkdf2 iterations below read-compat floor")
                 V5Crypto.KdfParams.Pbkdf2(iters)
@@ -119,19 +133,19 @@ class V5Client(
             else -> throw V5CryptoException("config: unknown kdf $kdf")
         }
 
-        val salt = V5Crypto.parseHexOrThrow(field("salt") ?: throw V5CryptoException("config: missing salt"), "config: invalid salt")
+        val salt = V5Crypto.parseHexOrThrow(stringField("salt") ?: throw V5CryptoException("config: missing salt"), "config: invalid salt")
         if (salt.size != V5Crypto.KDF_SALT_LEN)
             throw V5CryptoException("config: salt must be ${V5Crypto.KDF_SALT_LEN * 2} hex characters")
 
-        val wrapped = V5Crypto.decodeBase64OrThrow(field("wrapped") ?: throw V5CryptoException("config: missing wrapped"), "config: invalid wrapped")
+        val wrapped = V5Crypto.decodeBase64OrThrow(stringField("wrapped") ?: throw V5CryptoException("config: missing wrapped"), "config: invalid wrapped")
         if (wrapped.size != V5Crypto.WRAPPED_LEN)
             throw V5CryptoException("config: wrapped must be ${V5Crypto.WRAPPED_LEN} bytes")
 
         // §9a R4: never accept ep = 0 or out-of-range values
-        val ep = root["ep"]?.jsonPrimitive?.longOrNull ?: throw V5CryptoException("config: missing ep")
+        val ep = u32Field("ep")
         if (ep !in 1..U32_MAX)
             throw V5CryptoException("config: invalid ep")
-        val ver = root["ver"]?.jsonPrimitive?.longOrNull ?: throw V5CryptoException("config: missing ver")
+        val ver = u32Field("ver")
         if (ver !in 1..U32_MAX)
             throw V5CryptoException("config: invalid ver")
 
@@ -143,10 +157,13 @@ class V5Client(
      * of rows per §9a R2 (an id absent from the manifest is deleted).
      *
      * @throws V5ApiException on protocol-level errors
+     * @throws V5CryptoException when the manifest body is malformed
      */
     fun getManifest(): List<V5ManifestEntry> {
         val root = getJson("rows")
-        val rows = root["rows"]?.jsonArray ?: return emptyList()
+        // type-confused "rows" value: contained as V5CryptoException, never a cast error
+        val rows = root["rows"]?.let { it as? JsonArray ?: throw V5CryptoException("rows: manifest rows is not an array") }
+            ?: return emptyList()
         return rows.mapNotNull { element ->
             try {
                 val obj = element.jsonObject
@@ -171,6 +188,7 @@ class V5Client(
      * @return the envelope, or `null` when the row does not exist
      * (authenticated 404 with "not_found" body)
      * @throws V5ApiException on other protocol-level errors
+     * @throws V5CryptoException when the row body is malformed
      */
     fun getRow(id: String): V5Envelope? {
         require(isValidRowId(id)) { "invalid row id" }
@@ -180,17 +198,20 @@ class V5Client(
             val body = it.body?.string() ?: ""
             when (val error = mapError(it, body)) {
                 null -> {
-                    val root = lenientJson.parseToJsonElement(body).jsonObject
-                    val ver = root["ver"]?.jsonPrimitive?.longOrNull
-                        ?: throw V5CryptoException("row $id: missing ver")
-                    val ep = root["ep"]?.jsonPrimitive?.longOrNull
-                        ?: throw V5CryptoException("row $id: missing ep")
+                    val root = parseObjectBody(body, "row $id")
+                    // type-confused fields are rejected as V5CryptoException, never cast errors
+                    val ver = (root["ver"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
+                        ?: throw V5CryptoException("row $id: missing or invalid ver")
+                    val ep = (root["ep"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
+                        ?: throw V5CryptoException("row $id: missing or invalid ep")
                     val nonce = V5Crypto.decodeBase64OrThrow(
-                        root["nonce"]?.jsonPrimitive?.contentOrNull ?: throw V5CryptoException("row $id: missing nonce"),
+                        (root["nonce"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                            ?: throw V5CryptoException("row $id: missing nonce"),
                         "row $id: invalid nonce"
                     )
                     val ct = V5Crypto.decodeBase64OrThrow(
-                        root["ct"]?.jsonPrimitive?.contentOrNull ?: throw V5CryptoException("row $id: missing ct"),
+                        (root["ct"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                            ?: throw V5CryptoException("row $id: missing ct"),
                         "row $id: invalid ct"
                     )
                     if (nonce.size != V5Crypto.NONCE_LEN)
@@ -215,15 +236,29 @@ class V5Client(
     private fun isValidRowId(id: String) =
         id.length in 1..64 && id.all { c -> c in 'a'..'z' || c in '0'..'9' || c == ':' || c == '-' }
 
-    private fun getJson(path: String): kotlinx.serialization.json.JsonObject {
+    private fun getJson(path: String): JsonObject {
         val response = execute(path)
         response.use {
             val body = it.body?.string() ?: ""
             when (val error = mapError(it, body)) {
-                null -> return lenientJson.parseToJsonElement(body).jsonObject
+                null -> return parseObjectBody(body, path)
                 is V5ApiException -> throw error
             }
         }
+    }
+
+    /**
+     * Parses a successful (2xx) response body as a JSON object. Malformed
+     * bodies (invalid JSON, or valid JSON of another shape) are contained as
+     * [V5CryptoException] instead of escaping as serialization exceptions.
+     */
+    private fun parseObjectBody(body: String, what: String): JsonObject {
+        val element = try {
+            lenientJson.parseToJsonElement(body)
+        } catch (e: SerializationException) {
+            throw V5CryptoException("$what: response is not valid JSON")
+        }
+        return element as? JsonObject ?: throw V5CryptoException("$what: response is not a JSON object")
     }
 
     private fun execute(path: String): Response {
