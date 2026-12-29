@@ -248,7 +248,7 @@ object V5Crypto {
                         ?: throw V5CryptoException("invite: missing or invalid $name")
 
                 val version = u32Field("v")
-                if (version != 1)
+                if (version != 1L)
                     throw V5CryptoException("invite: unsupported version $version")
 
                 val ep = u32Field("ep")
