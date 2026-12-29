@@ -152,7 +152,7 @@ class PullFromInviteTest {
     }
 
     @Test
-    fun `an empty 404 on /config is the unauthenticated silent drop`() {
+    fun `an empty 404 on the config endpoint is the unauthenticated silent drop`() {
         // §4/§5: the bearer gate fails with an EMPTY 404; surfaced as UNAUTHENTICATED
         // (retryable), distinct from a missing resource
         http.route { V5HttpFake.Result(404, "") }
@@ -187,7 +187,7 @@ class PullFromInviteTest {
     }
 
     @Test
-    fun `a 429 on /config surfaces as RATE_LIMITED with the Retry-After hint`() {
+    fun `a 429 on the config endpoint surfaces as RATE_LIMITED with the Retry-After hint`() {
         http.route { V5HttpFake.Result(429, """{"error":"rate"}""", mapOf("Retry-After" to "30")) }
 
         val e = shouldThrow<V5Client.V5ApiException> {
