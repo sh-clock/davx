@@ -279,7 +279,7 @@ class V5CryptoTest {
         // https://www.rfc-editor.org/rfc/rfc7914 Section 11 (PBKDF2-HMAC-SHA-256);
         // our KDF_LEGACY derives 32 bytes, i.e. the first half of the 64-byte vectors.
         V5Crypto.pbkdf2Sha256("passwd".toCharArray(), "salt".toByteArray(), 1).hex() shouldBe
-            "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacb"
+            "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc"
         V5Crypto.pbkdf2Sha256("Password".toCharArray(), "NaCl".toByteArray(), 80_000).hex() shouldBe
             "4ddcd8f60b98be21830cee5ef22701f9641a4418d04c0414aeff08876b34ab56"
     }
