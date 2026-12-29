@@ -111,7 +111,13 @@ class CalendarImportTest {
         CalendarImport().pullCalendarWindow(client, keys, homeTz)
 
         val after = LocalDate.now(homeTz)
-        val allowedIds = (before.minusDays(1)..after.plusDays(21)).map { bucketId(it) }.toSet()
+        val allowedIds = mutableSetOf<String>()
+        var day = before.minusDays(1)
+        val last = after.plusDays(21)
+        while (!day.isAfter(last)) {
+            allowedIds += bucketId(day)
+            day = day.plusDays(1)
+        }
         requested.size shouldBe 23
         requested.toSet().size shouldBe 23
         requested.all { it in allowedIds } shouldBe true
