@@ -119,7 +119,7 @@ class V5CryptoTest {
     }
 
     @Test
-    fun `V5Keys never derives or holds AUTH_CLOCK (§3/C5 key ledger)`() {
+    fun `V5Keys never derives or holds AUTH_CLOCK (spec §3 C5 key ledger)`() {
         // §3/C5: AUTH_CLOCK ("clock-v5/AUTH_CLOCK") is a clock-engine bearer;
         // a phone must derive ONLY K_data/K_c2u/AUTH_UI (the JS reference
         // crypto.js refuses AUTH_CLOCK on this class). The AUTH_CLOCK domain
