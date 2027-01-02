@@ -165,6 +165,7 @@ dependencies {
 
     // third-party libs
     implementation(libs.bundles.coil)
+    implementation(libs.bouncycastle.prov)      // clock-v5: Argon2id for key derivation
     implementation(libs.conscrypt)
     implementation(libs.dnsjava)
     implementation(libs.guava)
