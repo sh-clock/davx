@@ -65,7 +65,6 @@ object V5Crypto {
     const val DOMAIN_K_DATA = "clock-v5/K_data"
     const val DOMAIN_K_C2U = "clock-v5/K_c2u"
     const val DOMAIN_AUTH_UI = "clock-v5/AUTH_UI"
-    const val DOMAIN_AUTH_CLOCK = "clock-v5/AUTH_CLOCK"
 
     /** §8.1: AAD used when AES1 is wrapped under the KEK */
     private val WRAP_AAD = "boot".toByteArray(Charsets.US_ASCII)
@@ -76,13 +75,17 @@ object V5Crypto {
     /**
      * Key set derived from the master key AES1, §3: every subkey is
      * HKDF-SHA256(ikm = AES1, salt = "", info = "clock-v5/<domain>").
+     *
+     * §3/C5 key ledger: this is the phone class — it derives ONLY
+     * K_data/K_c2u/AUTH_UI. AUTH_CLOCK is reserved for the clock engine
+     * and must never be derived or held by a phone (the JS reference
+     * crypto.js refuses it on this class).
      */
     class V5Keys(val aes1: ByteArray) {
 
         val kData: ByteArray = subkey(DOMAIN_K_DATA)
         val kC2u: ByteArray = subkey(DOMAIN_K_C2U)
         val authUi: ByteArray = subkey(DOMAIN_AUTH_UI)
-        val authClock: ByteArray = subkey(DOMAIN_AUTH_CLOCK)
 
         /** AUTH_UI bearer as 64 lowercase hex characters (§4). */
         val authUiHex: String = authUi.toLowercaseHex()

@@ -104,19 +104,42 @@ class V5CryptoTest {
     }
 
     @Test
-    fun `V5Keys derives the four subkeys with empty salt and clock-v5 domain info`() {
+    fun `V5Keys derives the three phone-class subkeys with empty salt and clock-v5 domain info`() {
         val keys = V5Crypto.V5Keys(aes1)
         keys.aes1.contentEquals(aes1) shouldBe true
         keys.kData.contentEquals(V5Crypto.hkdfSha256(aes1, ByteArray(0), V5Crypto.DOMAIN_K_DATA.toByteArray(), 32)) shouldBe true
         keys.kC2u.contentEquals(V5Crypto.hkdfSha256(aes1, ByteArray(0), V5Crypto.DOMAIN_K_C2U.toByteArray(), 32)) shouldBe true
         keys.authUi.contentEquals(V5Crypto.hkdfSha256(aes1, ByteArray(0), V5Crypto.DOMAIN_AUTH_UI.toByteArray(), 32)) shouldBe true
-        keys.authClock.contentEquals(V5Crypto.hkdfSha256(aes1, ByteArray(0), V5Crypto.DOMAIN_AUTH_CLOCK.toByteArray(), 32)) shouldBe true
         // §4: AUTH_UI bearer is 64 lowercase hex characters
         keys.authUiHex shouldBe keys.authUi.hex()
         keys.authUiHex.length shouldBe 64
         keys.authUiHex.matches(Regex("[0-9a-f]{64}")) shouldBe true
         // subkeys must be pairwise distinct
-        setOf(keys.kData.hex(), keys.kC2u.hex(), keys.authUi.hex(), keys.authClock.hex()).size shouldBe 4
+        setOf(keys.kData.hex(), keys.kC2u.hex(), keys.authUi.hex()).size shouldBe 3
+    }
+
+    @Test
+    fun `V5Keys never derives or holds AUTH_CLOCK (§3/C5 key ledger)`() {
+        // §3/C5: AUTH_CLOCK ("clock-v5/AUTH_CLOCK") is a clock-engine bearer;
+        // a phone must derive ONLY K_data/K_c2u/AUTH_UI (the JS reference
+        // crypto.js refuses AUTH_CLOCK on this class). The AUTH_CLOCK domain
+        // string is exercised here via raw hkdf only — never through V5Keys.
+        val keys = V5Crypto.V5Keys(aes1)
+        val authClock = V5Crypto.hkdfSha256(aes1, ByteArray(0), "clock-v5/AUTH_CLOCK".toByteArray(Charsets.US_ASCII), 32)
+
+        // the phone keys type exposes no AUTH_CLOCK field (or any clock-engine field)
+        val fields = V5Crypto.V5Keys::class.java.declaredFields.map { it.name }
+        fields.contains("authClock") shouldBe false
+        fields.any { it.contains("clock", ignoreCase = true) } shouldBe false
+
+        // the AUTH_CLOCK domain is not exported as a derivable domain either
+        val domains = V5Crypto::class.java.fields.map { it.name }
+        domains.contains("DOMAIN_AUTH_CLOCK") shouldBe false
+
+        // and none of the retained phone subkeys is the AUTH_CLOCK key
+        listOf(keys.kData, keys.kC2u, keys.authUi).forEach { subkey ->
+            subkey.contentEquals(authClock) shouldBe false
+        }
     }
 
 
