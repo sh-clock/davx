@@ -200,7 +200,7 @@
 
     <!-- clock-v5 calendar import (debug-only) -->
     <string name="clockv5_import_setting">Import clock-v5 calendar (debug)</string>
-    <string name="clockv5_import_setting_summary">Decrypt and preview clock-v5 calendar buckets (read-only)</string>
+    <string name="clockv5_import_setting_summary">Read-only import — events are not written to the calendar provider.</string>
     <string name="clockv5_import_title">Import clock-v5 calendar</string>
     <string name="clockv5_import_server_url">Server URL</string>
     <string name="clockv5_import_invite_label">Invite JSON (QR payload)</string>

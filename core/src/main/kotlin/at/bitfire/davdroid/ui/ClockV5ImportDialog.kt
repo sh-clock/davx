@@ -147,7 +147,7 @@ private fun runImport(serverUrl: String, inviteJson: String, password: String, h
     }
 
     return buildString {
-        appendLine("${result.buckets} bucket(s), ${result.events.size} event(s) decrypted (preview only, no calendar writes)")
+        appendLine("${result.buckets} bucket(s), ${result.events.size} event(s) decrypted")
         for (warning in result.warnings)
             appendLine("Warning: $warning")
         for (line in lines.take(50))
